@@ -1,0 +1,32 @@
+{
+  "name": "slack-mcp-server",
+  "version": "1.0.0",
+  "description": "MCP Server for Slack API integration with code execution support",
+  "main": "dist/server.js",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "tsx src/server.ts",
+    "mcp": "tsx src/server.ts"
+  },
+  "keywords": [
+    "mcp",
+    "slack",
+    "api",
+    "model-context-protocol"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^0.6.0",
+    "@slack/web-api": "^7.0.0",
+    "dotenv": "^16.4.0",
+    "zod": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^5.0.0"
+  }
+}
