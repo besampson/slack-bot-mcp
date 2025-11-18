@@ -7,8 +7,8 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm ci --only=production
+# Install all dependencies (including devDependencies needed for build)
+RUN npm ci
 
 # Copy source code
 COPY . .
@@ -16,11 +16,15 @@ COPY . .
 # Build TypeScript
 RUN npm run build
 
-# Expose port (if needed for HTTP endpoints in future)
-# EXPOSE 3000
+# Remove devDependencies to reduce image size
+RUN npm prune --production
+
+# Expose HTTP port for MCP SSE endpoint
+EXPOSE 3000
 
 # Set environment to production
 ENV NODE_ENV=production
+ENV PORT=3000
 
-# Run the server
+# Run the HTTP server
 CMD ["npm", "start"]

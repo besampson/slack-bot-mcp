@@ -1,12 +1,19 @@
 # Deployment Guide - Hostinger Linux Server with Docker
 
-This guide will help you deploy the Slack MCP Server on your Hostinger Linux server using Docker.
+This guide will help you deploy the Slack MCP Server on your Hostinger Linux server using Docker. This server exposes an HTTP/SSE endpoint that can be accessed remotely by AI assistants like GitHub Copilot.
+
+## Overview
+
+This MCP server provides two transport modes:
+- **HTTP/SSE (default)**: For remote connections (Copilot, Claude Desktop, etc.) - runs on port 3000
+- **stdio**: For local Claude Desktop connections
 
 ## Prerequisites
 
 - Linux server on Hostinger with SSH access
 - Docker and Docker Compose installed on the server
 - Slack Bot User OAuth Token (from https://api.slack.com/apps)
+- Open port 3000 on your server firewall (for HTTP/SSE access)
 
 ## Step 1: Verify Docker Installation
 
@@ -109,7 +116,83 @@ docker-compose logs -f slack-mcp
 
 Press Ctrl+C to exit log viewing.
 
-## Step 6: Managing the Container
+Test the HTTP endpoint:
+
+```bash
+# Test health check
+curl http://localhost:3000/health
+
+# If you configured a domain/IP, test from your local machine:
+curl http://your-server-ip:3000/health
+```
+
+You should see: `{"status":"ok","service":"slack-mcp-server"}`
+
+## Step 6: Configure Firewall (Important!)
+
+To allow external connections (like GitHub Copilot), you need to open port 3000:
+
+```bash
+# For ufw firewall
+sudo ufw allow 3000/tcp
+sudo ufw reload
+
+# For iptables
+sudo iptables -A INPUT -p tcp --dport 3000 -j ACCEPT
+sudo iptables-save
+```
+
+## Step 7: Connect with GitHub Copilot
+
+Once deployed, configure your AI assistant to connect to the MCP server:
+
+### GitHub Copilot Configuration
+
+Add to your Copilot settings (exact method depends on your IDE):
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "slack": {
+        "url": "http://your-hostinger-server-ip:3000/sse",
+        "transport": "sse"
+      }
+    }
+  }
+}
+```
+
+Replace `your-hostinger-server-ip` with your actual server IP or domain.
+
+### Claude Desktop Configuration (Alternative)
+
+If using Claude Desktop, add to your configuration file:
+
+**macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
+**Windows**: `%APPDATA%/Claude/claude_desktop_config.json`
+
+```json
+{
+  "mcpServers": {
+    "slack": {
+      "url": "http://your-hostinger-server-ip:3000/sse",
+      "transport": "sse"
+    }
+  }
+}
+```
+
+## Step 8: Test the Connection
+
+After configuring your AI assistant, test the connection by asking it to use one of the Slack tools:
+
+Example prompts:
+- "List my Slack channels"
+- "Search for messages containing 'bug' in Slack"
+- "Get recent messages from the #general channel"
+
+## Step 9: Managing the Container
 
 ### Stop the container:
 ```bash
@@ -138,7 +221,7 @@ docker-compose build
 docker-compose up -d
 ```
 
-## Step 7: Auto-Start on Server Reboot
+## Step 10: Auto-Start on Server Reboot
 
 The `docker-compose.yml` file is already configured with `restart: unless-stopped`, which means the container will automatically restart if the server reboots.
 
