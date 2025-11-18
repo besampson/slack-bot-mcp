@@ -287,7 +287,12 @@ app.get('/health', (_req, res) => {
 
 // SSE endpoint for MCP
 app.get('/sse', async (req, res) => {
-  console.log('New SSE connection established');
+  console.log('New SSE connection request received');
+
+  // Prevent request timeout
+  req.socket.setTimeout(0);
+  req.socket.setNoDelay(true);
+  req.socket.setKeepAlive(true);
 
   // Create MCP server instance for this connection
   const server = new Server(
@@ -494,6 +499,13 @@ app.get('/sse', async (req, res) => {
 
   // Store transport for message routing
   transports.set(transport.sessionId, transport);
+  console.log(`SSE session created: ${transport.sessionId}`);
+
+  // Set up error handling
+  transport.onerror = (error) => {
+    console.error(`SSE transport error [${transport.sessionId}]:`, error);
+    transports.delete(transport.sessionId);
+  };
 
   // Set up cleanup on disconnect
   transport.onclose = () => {
@@ -501,17 +513,34 @@ app.get('/sse', async (req, res) => {
     transports.delete(transport.sessionId);
   };
 
-  // Connect server to transport
-  await server.connect(transport);
-
-  // Start the SSE stream
-  await transport.start();
-
   // Handle client disconnect
   req.on('close', () => {
-    console.log('Client disconnected');
+    console.log(`Client disconnected: ${transport.sessionId}`);
     transports.delete(transport.sessionId);
   });
+
+  // Handle errors
+  req.on('error', (error) => {
+    console.error(`Request error [${transport.sessionId}]:`, error);
+    transports.delete(transport.sessionId);
+  });
+
+  res.on('error', (error) => {
+    console.error(`Response error [${transport.sessionId}]:`, error);
+    transports.delete(transport.sessionId);
+  });
+
+  try {
+    // Connect server to transport (this automatically calls transport.start())
+    await server.connect(transport);
+    console.log(`SSE connection established: ${transport.sessionId}`);
+  } catch (error) {
+    console.error(`Failed to start SSE connection:`, error);
+    transports.delete(transport.sessionId);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Failed to establish SSE connection' });
+    }
+  }
 });
 
 // POST endpoint for MCP messages
