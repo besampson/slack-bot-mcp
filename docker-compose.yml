@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  slack-mcp:
+    build: .
+    container_name: slack-mcp-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+    # Uncomment if you need to expose ports
+    # ports:
+    #   - "3000:3000"
+    volumes:
+      # Mount logs directory if needed
+      - ./logs:/app/logs
+    networks:
+      - mcp-network
+    # Health check (optional)
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+networks:
+  mcp-network:
+    driver: bridge
