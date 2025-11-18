@@ -265,6 +265,21 @@ const TOOLS: Tool[] = [
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Store active transports by sessionId
+const transports = new Map<string, SSEServerTransport>();
+
+// CORS middleware
+app.use((req, res, next) => {
+  res.header('Access-Control-Allow-Origin', '*');
+  res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.header('Access-Control-Allow-Headers', 'Content-Type');
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(200);
+  } else {
+    next();
+  }
+});
+
 // Health check endpoint
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'slack-mcp-server' });
@@ -475,24 +490,55 @@ app.get('/sse', async (req, res) => {
   });
 
   // Create SSE transport
-  const transport = new SSEServerTransport('/messages', res);
+  const transport = new SSEServerTransport('/message', res);
+
+  // Store transport for message routing
+  transports.set(transport.sessionId, transport);
+
+  // Set up cleanup on disconnect
+  transport.onclose = () => {
+    console.log(`SSE connection closed: ${transport.sessionId}`);
+    transports.delete(transport.sessionId);
+  };
+
+  // Connect server to transport
   await server.connect(transport);
+
+  // Start the SSE stream
+  await transport.start();
 
   // Handle client disconnect
   req.on('close', () => {
-    console.log('SSE connection closed');
+    console.log('Client disconnected');
+    transports.delete(transport.sessionId);
   });
 });
 
 // POST endpoint for MCP messages
-app.post('/messages', express.json(), async (req, res) => {
-  // This endpoint is used by the SSE transport for bidirectional communication
-  res.status(200).end();
+app.post('/message', async (req, res) => {
+  // Extract session ID from query parameter
+  const sessionId = req.query.sessionId as string;
+
+  if (!sessionId) {
+    res.status(400).json({ error: 'Missing sessionId parameter' });
+    return;
+  }
+
+  const transport = transports.get(sessionId);
+
+  if (!transport) {
+    res.status(404).json({ error: 'Session not found' });
+    return;
+  }
+
+  // Let the transport handle the POST message
+  await transport.handlePostMessage(req, res);
 });
 
 // Start server
 app.listen(PORT, () => {
   console.log(`Slack MCP Server running on http://0.0.0.0:${PORT}`);
   console.log(`SSE endpoint: http://0.0.0.0:${PORT}/sse`);
+  console.log(`Message endpoint: http://0.0.0.0:${PORT}/message`);
   console.log(`Health check: http://0.0.0.0:${PORT}/health`);
 });
