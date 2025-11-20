@@ -16,7 +16,9 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { WebClient } from '@slack/web-api';
 import { config } from 'dotenv';
-import express from 'express';
+import express, { Request, Response, NextFunction } from 'express';
+import jwt, { SignOptions } from 'jsonwebtoken';
+import { db } from './database.js';
 
 // Load environment variables
 config();
@@ -29,6 +31,18 @@ if (!slackToken) {
 }
 
 const slack = new WebClient(slackToken);
+
+// JWT Configuration
+const JWT_SECRET = process.env.JWT_SECRET;
+if (!JWT_SECRET) {
+  console.error('Error: JWT_SECRET environment variable is required');
+  process.exit(1);
+}
+
+const JWT_EXPIRES_IN: string = process.env.JWT_EXPIRES_IN || '24h';
+
+// Initialize database
+await db.initialize();
 
 // Define available tools
 const TOOLS: Tool[] = [
@@ -268,6 +282,40 @@ const PORT = process.env.PORT || 3000;
 // Store active transports by sessionId
 const transports = new Map<string, SSEServerTransport>();
 
+// Parse JSON bodies
+app.use(express.json());
+
+// Authentication middleware
+const DISABLE_AUTH = process.env.DISABLE_AUTH === 'true';
+
+const authenticateJWT = (req: Request, res: Response, next: NextFunction) => {
+  // Skip authentication if disabled (for local development)
+  if (DISABLE_AUTH) {
+    console.log('⚠️  Authentication disabled - for development only!');
+    next();
+    return;
+  }
+
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader) {
+    res.status(401).json({ error: 'No authorization header' });
+    return;
+  }
+
+  const token = authHeader.startsWith('Bearer ')
+    ? authHeader.substring(7)
+    : authHeader;
+
+  try {
+    jwt.verify(token, JWT_SECRET!);
+    next();
+  } catch (error) {
+    res.status(403).json({ error: 'Invalid or expired token' });
+    return;
+  }
+};
+
 // CORS middleware
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
@@ -285,9 +333,164 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok', service: 'slack-mcp-server' });
 });
 
-// SSE endpoint for MCP
-app.get('/sse', async (req, res) => {
-  console.log('New SSE connection request received');
+// Login endpoint
+app.post('/login', async (req, res) => {
+  const { username, password } = req.body;
+
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username and password required' });
+    return;
+  }
+
+  try {
+    // Verify user credentials using database
+    const user = await db.verifyPassword(username, password);
+    
+    if (!user) {
+      res.status(401).json({ error: 'Invalid credentials' });
+      return;
+    }
+
+    // Generate JWT token
+    const payload = { 
+      userId: user.id,
+      username: user.username 
+    };
+    const token = jwt.sign(payload, JWT_SECRET!, { 
+      expiresIn: JWT_EXPIRES_IN as any 
+    });
+
+    res.json({
+      token,
+      expiresIn: JWT_EXPIRES_IN,
+      message: 'Login successful',
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email
+      }
+    });
+  } catch (error: any) {
+    console.error('Login error:', error);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// User Management Endpoints (protected)
+
+// List all users
+app.get('/api/users', authenticateJWT, async (req, res) => {
+  try {
+    const includeInactive = req.query.include_inactive === 'true';
+    const users = await db.listUsers(includeInactive);
+    res.json({ users });
+  } catch (error: any) {
+    console.error('List users error:', error);
+    res.status(500).json({ error: 'Failed to list users' });
+  }
+});
+
+// Create new user
+app.post('/api/users', authenticateJWT, async (req, res) => {
+  const { username, password, email } = req.body;
+
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username and password required' });
+    return;
+  }
+
+  try {
+    const user = await db.createUser({ username, password, email });
+    res.status(201).json({
+      message: 'User created successfully',
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        is_active: user.is_active,
+        created_at: user.created_at
+      }
+    });
+  } catch (error: any) {
+    if (error.code === '23505') { // Unique violation
+      res.status(409).json({ error: 'Username already exists' });
+    } else {
+      console.error('Create user error:', error);
+      res.status(500).json({ error: 'Failed to create user' });
+    }
+  }
+});
+
+// Update user
+app.patch('/api/users/:id', authenticateJWT, async (req, res) => {
+  const userId = parseInt(req.params.id);
+  const { email, is_active, password } = req.body;
+
+  try {
+    const user = await db.updateUser(userId, { email, is_active, password });
+    
+    if (!user) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({
+      message: 'User updated successfully',
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        is_active: user.is_active,
+        updated_at: user.updated_at
+      }
+    });
+  } catch (error: any) {
+    console.error('Update user error:', error);
+    res.status(500).json({ error: 'Failed to update user' });
+  }
+});
+
+// Deactivate user
+app.post('/api/users/:id/deactivate', authenticateJWT, async (req, res) => {
+  const userId = parseInt(req.params.id);
+
+  try {
+    const success = await db.deactivateUser(userId);
+    
+    if (!success) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({ message: 'User deactivated successfully' });
+  } catch (error: any) {
+    console.error('Deactivate user error:', error);
+    res.status(500).json({ error: 'Failed to deactivate user' });
+  }
+});
+
+// Delete user
+app.delete('/api/users/:id', authenticateJWT, async (req, res) => {
+  const userId = parseInt(req.params.id);
+
+  try {
+    const success = await db.deleteUser(userId);
+    
+    if (!success) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    res.json({ message: 'User deleted successfully' });
+  } catch (error: any) {
+    console.error('Delete user error:', error);
+    res.status(500).json({ error: 'Failed to delete user' });
+  }
+});
+
+// SSE endpoint for MCP (protected)
+app.get('/sse', authenticateJWT, async (req, res) => {
+  console.log('New SSE connection request received (GET)');
 
   // Prevent request timeout
   req.socket.setTimeout(0);
@@ -494,8 +697,8 @@ app.get('/sse', async (req, res) => {
     }
   });
 
-  // Create SSE transport
-  const transport = new SSEServerTransport('/message', res);
+  // Create SSE transport (use /sse as the message endpoint)
+  const transport = new SSEServerTransport('/sse', res);
 
   // Store transport for message routing
   transports.set(transport.sessionId, transport);
@@ -543,8 +746,11 @@ app.get('/sse', async (req, res) => {
   }
 });
 
-// POST endpoint for MCP messages
-app.post('/message', async (req, res) => {
+// POST endpoint for MCP messages (protected)
+// Handle both /message and /sse POST requests
+const handlePostMessage = async (req: Request, res: Response) => {
+  console.log('POST message received:', req.path);
+  
   // Extract session ID from query parameter
   const sessionId = req.query.sessionId as string;
 
@@ -562,7 +768,10 @@ app.post('/message', async (req, res) => {
 
   // Let the transport handle the POST message
   await transport.handlePostMessage(req, res);
-});
+};
+
+app.post('/message', authenticateJWT, handlePostMessage);
+app.post('/sse', authenticateJWT, handlePostMessage);
 
 // Start server
 app.listen(PORT, () => {

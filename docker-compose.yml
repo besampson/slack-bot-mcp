@@ -1,6 +1,27 @@
 version: '3.8'
 
 services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: slack-mcp-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-slack_mcp}
+      - POSTGRES_USER=${POSTGRES_USER:-slack_mcp_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - mcp-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-slack_mcp_user}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   slack-mcp:
     build: .
     container_name: slack-mcp-server
@@ -10,6 +31,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-slack_mcp_user}:${POSTGRES_PASSWORD:-changeme}@postgres:5432/${POSTGRES_DB:-slack_mcp}
     ports:
       - "3000:3000"
     volumes:
@@ -17,6 +39,9 @@ services:
       - ./logs:/app/logs
     networks:
       - mcp-network
+    depends_on:
+      postgres:
+        condition: service_healthy
     # Health check (optional)
     healthcheck:
       test: ["CMD", "node", "-e", "process.exit(0)"]
@@ -28,3 +53,6 @@ services:
 networks:
   mcp-network:
     driver: bridge
+
+volumes:
+  postgres-data:

@@ -10,7 +10,8 @@
     "start:stdio": "node dist/src/server.js",
     "dev": "tsx src/server.ts",
     "dev:http": "tsx src/server-http.ts",
-    "mcp": "tsx src/server.ts"
+    "mcp": "tsx src/server.ts",
+    "manage-users": "tsx scripts/manage-users.ts"
   },
   "keywords": [
     "mcp",
@@ -23,13 +24,19 @@
   "dependencies": {
     "@modelcontextprotocol/sdk": "^0.6.0",
     "@slack/web-api": "^7.0.0",
+    "bcrypt": "^5.1.1",
     "dotenv": "^16.4.0",
     "express": "^5.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.16.3",
     "zod": "^3.23.0"
   },
   "devDependencies": {
+    "@types/bcrypt": "^5.0.2",
     "@types/express": "^5.0.5",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20.0.0",
+    "@types/pg": "^8.15.6",
     "tsx": "^4.0.0",
     "typescript": "^5.0.0"
   }
