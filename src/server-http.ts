@@ -851,6 +851,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+// Store active transports by session ID
+const transports = new Map<string, SSEServerTransport>();
+
 // Enable CORS
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
@@ -875,20 +878,45 @@ app.get('/health', (req, res) => {
 // SSE endpoint for MCP
 app.get('/sse', async (req, res) => {
   console.error('New SSE connection established');
-  
-  const transport = new SSEServerTransport('/message', res);
+
+  const transport = new SSEServerTransport('/sse', res);
+  // Note: server.connect() calls transport.start() automatically
   await server.connect(transport);
-  
+
+  // Store transport by session ID
+  transports.set(transport.sessionId, transport);
+  console.error(`Transport stored with session ID: ${transport.sessionId}`);
+
   // Handle client disconnect
   req.on('close', () => {
-    console.error('SSE connection closed');
+    console.error(`SSE connection closed for session: ${transport.sessionId}`);
+    transports.delete(transport.sessionId);
   });
 });
 
 // Message endpoint for client-to-server communication
-app.post('/message', express.json(), async (req, res) => {
-  // The SSE transport handles this
-  res.sendStatus(200);
+// NOTE: Don't use express.json() or express.raw() middleware here!
+// The SSEServerTransport needs to read the raw request stream.
+app.post('/sse', async (req, res) => {
+  // Extract session ID from query or header
+  const sessionId = req.query.sessionId as string || req.headers['x-session-id'] as string;
+
+  if (!sessionId) {
+    console.error('No session ID provided in POST request');
+    res.status(400).send('Missing session ID');
+    return;
+  }
+
+  const transport = transports.get(sessionId);
+  if (!transport) {
+    console.error(`No transport found for session ID: ${sessionId}`);
+    res.status(404).send('Session not found');
+    return;
+  }
+
+  // Let the transport handle the POST message
+  // It will read directly from the request stream
+  await transport.handlePostMessage(req, res);
 });
 
 // Start server
