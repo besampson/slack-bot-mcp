@@ -1,18 +1,32 @@
-# Slack MCP Server
+# Slack & Jira MCP Server
 
-A comprehensive Model Context Protocol (MCP) server for Slack integration, designed for efficient code-based execution following the patterns described in [Anthropic's MCP code execution article](https://www.anthropic.com/engineering/code-execution-with-mcp).
+A comprehensive Model Context Protocol (MCP) server for Slack and Jira API integration, designed for efficient code-based execution following the patterns described in [Anthropic's MCP code execution article](https://www.anthropic.com/engineering/code-execution-with-mcp).
+
+## Quick Start
+
+```bash
+npm install         # Install dependencies
+npm run build       # Build the project
+npm start           # Start the MCP server
+```
 
 ## Features
 
-### Core Capabilities
+### Slack Integration
 - **Channel Management**: List, search, and manage Slack channels
 - **Message Operations**: Send, update, delete, and search messages
 - **User Management**: Get user profiles, list users, manage status
 - **Search**: Advanced message search with query builder
 - **Reactions**: Add and remove emoji reactions
-- **File Handling**: Upload and share files
 - **Thread Management**: Reply to and manage message threads
-- **Workflow Automation**: Complex multi-step operations
+
+### Jira Integration
+- **Issue Management**: Create, read, update, and delete Jira issues
+- **Transitions**: Move issues between statuses (Open → In Progress → Done)
+- **Search**: Use JQL (Jira Query Language) for advanced queries
+- **Comments**: Add comments to issues
+- **Projects**: List and manage projects
+- **Assignments**: Assign issues to users
 
 ### Advanced Features
 - **Code-First Design**: Tools exposed as TypeScript modules for efficient discovery
@@ -26,8 +40,8 @@ A comprehensive Model Context Protocol (MCP) server for Slack integration, desig
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/slack-mcp-server.git
-cd slack-mcp-server
+git clone https://github.com/yourusername/slack-jira-mcp-server.git
+cd slack-jira-mcp-server
 ```
 
 2. Install dependencies:
@@ -35,50 +49,52 @@ cd slack-mcp-server
 npm install
 ```
 
-3. Configure your Slack app:
-   - Go to [api.slack.com/apps](https://api.slack.com/apps)
-   - Create a new app or select existing
-   - Add OAuth scopes (see Required Scopes below)
-   - Install app to workspace
-   - Copy the Bot User OAuth Token
-
-4. Set up environment:
+3. Configure environment variables:
 ```bash
 cp .env.example .env
-# Edit .env with your SLACK_TOKEN
 ```
 
-5. Build the server:
+Edit `.env` with your credentials:
+
+**For Slack:**
+- Go to [api.slack.com/apps](https://api.slack.com/apps)
+- Create a new app or select existing
+- Add required bot token scopes (see below)
+- Install app to workspace
+- Copy the Bot User OAuth Token
+
+**For Jira (Optional):**
+- Go to your Jira profile: https://jiraent.cms.gov
+- Navigate to Profile → Personal Access Tokens
+- Create a new token
+- Copy the token
+
+4. Build the server:
 ```bash
 npm run build
 ```
 
-## Required Slack OAuth Scopes
+## Configuration
+
+### Slack Bot Token Scopes
 
 Add these scopes to your Slack app under "OAuth & Permissions":
 
-### Essential Scopes
+**Essential:**
 - `channels:history` - View messages in public channels
 - `channels:read` - View basic channel info
 - `chat:write` - Send messages
 - `users:read` - View user profiles
-- `users.profile:read` - Access user profile fields
 
-### Additional Scopes (for full functionality)
-- `channels:manage` - Manage public channels
-- `chat:write.customize` - Send messages with custom username/avatar
-- `files:write` - Upload files
-- `files:read` - Access files
-- `reactions:read` - View message reactions
-- `reactions:write` - Add reactions
+**Optional (for full functionality):**
+- `reactions:read`, `reactions:write` - Manage reactions
 - `search:read` - Search workspace content
-- `im:history` - View direct messages
-- `im:read` - View DM channel info
-- `im:write` - Send direct messages
-- `groups:history` - View messages in private channels
-- `groups:read` - View private channel info
-- `mpim:history` - View group DM messages
-- `mpim:read` - View group DM info
+- `im:history`, `im:read`, `im:write` - Direct messages
+- `groups:history`, `groups:read` - Private channels
+
+### Jira Personal Access Token
+
+See [Jira Quick Start Guide](docs/JIRA_QUICKSTART.md) for detailed setup instructions.
 
 ## Usage
 
@@ -87,7 +103,7 @@ Add these scopes to your Slack app under "OAuth & Permissions":
 Run the server for MCP client connections:
 
 ```bash
-npm run mcp
+npm start
 ```
 
 Configure your MCP client to connect to the server:
@@ -95,11 +111,13 @@ Configure your MCP client to connect to the server:
 ```json
 {
   "mcpServers": {
-    "slack": {
+    "slack-jira": {
       "command": "node",
-      "args": ["./dist/server.js"],
+      "args": ["./dist/src/server.js"],
       "env": {
-        "SLACK_TOKEN": "xoxb-your-token"
+        "SLACK_TOKEN": "xoxb-your-token",
+        "JIRA_BASE_URL": "https://jiraent.cms.gov",
+        "JIRA_TOKEN": "your-jira-token"
       }
     }
   }
@@ -296,10 +314,11 @@ Following MCP code execution patterns, this server:
 4. **Batch Operations**: Multiple operations combined efficiently
 
 ### Security
-- OAuth token never exposed to model
-- Sensitive data can be tokenized
+- API tokens stored in environment variables
+- Tokens never exposed to model context
+- Bearer token authentication for Jira
+- Bot token authentication for Slack
 - Rate limiting support
-- Workspace isolation
 
 ### Performance
 - Async/await for all operations
@@ -309,7 +328,7 @@ Following MCP code execution patterns, this server:
 
 ## Troubleshooting
 
-### Common Issues
+### Slack Issues
 
 1. **Authentication Error**
    - Verify Bot User OAuth Token starts with `xoxb-`
@@ -321,26 +340,32 @@ Following MCP code execution patterns, this server:
    - Use channel ID instead of name when possible
    - Check channel isn't archived
 
-3. **Rate Limiting**
-   - Implement exponential backoff
-   - Use batch operations where available
-   - Cache frequently accessed data
-
-4. **Missing Permissions**
-   - Review OAuth scopes in Slack app settings
+3. **Missing Permissions**
+   - Review bot token scopes in Slack app settings
    - Reinstall app after adding scopes
    - Check workspace admin restrictions
+
+### Jira Issues
+
+1. **"Jira not configured"**
+   - Check `.env` has `JIRA_BASE_URL` and `JIRA_TOKEN`
+   - Restart server after adding environment variables
+
+2. **"401 Unauthorized"**
+   - Token is invalid or expired
+   - Generate a new Personal Access Token
+
+3. **"403 Forbidden"**
+   - You don't have permission for this operation
+   - Check your Jira user permissions
+
+See [Jira Troubleshooting](docs/JIRA_QUICKSTART.md#troubleshooting) for more details.
 
 ## Development
 
 ### Running in Development
 ```bash
 npm run dev
-```
-
-### Testing
-```bash
-npm test
 ```
 
 ### Adding New Tools

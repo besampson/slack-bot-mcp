@@ -16,6 +16,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { WebClient } from '@slack/web-api';
 import { config } from 'dotenv';
+import { createJiraClient } from './jira-client.js';
 
 // Load environment variables
 config();
@@ -28,6 +29,17 @@ if (!slackToken) {
 }
 
 const slack = new WebClient(slackToken);
+
+// Initialize Jira client (optional - only if Jira env vars are set)
+let jira: ReturnType<typeof createJiraClient> | null = null;
+try {
+  if (process.env.JIRA_BASE_URL && process.env.JIRA_TOKEN) {
+    jira = createJiraClient();
+    console.error('Jira integration enabled');
+  }
+} catch (error) {
+  console.error('Jira integration not configured');
+}
 
 // Define available tools
 const TOOLS: Tool[] = [
@@ -258,12 +270,214 @@ const TOOLS: Tool[] = [
       required: ['channel', 'ts'],
     },
   },
+  // Jira tools
+  {
+    name: 'jira_get_issue',
+    description: 'Get a Jira issue by key. Returns full issue details including summary, description, status, assignee, and more.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+      },
+      required: ['issueKey'],
+    },
+  },
+  {
+    name: 'jira_create_issue',
+    description: 'Create a new Jira issue. Supports creating bugs, tasks, stories, and other issue types.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: {
+          type: 'string',
+          description: 'Project key (e.g., "PROJ")',
+        },
+        summary: {
+          type: 'string',
+          description: 'Issue summary/title',
+        },
+        description: {
+          type: 'string',
+          description: 'Issue description (optional)',
+        },
+        issuetype: {
+          type: 'string',
+          description: 'Issue type (e.g., "Bug", "Task", "Story")',
+        },
+        priority: {
+          type: 'string',
+          description: 'Priority (e.g., "High", "Medium", "Low") (optional)',
+        },
+        assignee: {
+          type: 'string',
+          description: 'Assignee account ID (optional)',
+        },
+        labels: {
+          type: 'array',
+          description: 'Array of labels (optional)',
+          items: {
+            type: 'string',
+          },
+        },
+      },
+      required: ['project', 'summary', 'issuetype'],
+    },
+  },
+  {
+    name: 'jira_update_issue',
+    description: 'Update an existing Jira issue. Can update summary, description, priority, labels, and more.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+        summary: {
+          type: 'string',
+          description: 'New summary (optional)',
+        },
+        description: {
+          type: 'string',
+          description: 'New description (optional)',
+        },
+        priority: {
+          type: 'string',
+          description: 'New priority (optional)',
+        },
+        labels: {
+          type: 'array',
+          description: 'New labels array (optional)',
+          items: {
+            type: 'string',
+          },
+        },
+      },
+      required: ['issueKey'],
+    },
+  },
+  {
+    name: 'jira_delete_issue',
+    description: 'Delete a Jira issue permanently.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key to delete (e.g., "PROJ-123")',
+        },
+      },
+      required: ['issueKey'],
+    },
+  },
+  {
+    name: 'jira_get_transitions',
+    description: 'Get available status transitions for an issue. Use this before transitioning to see what transitions are available.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+      },
+      required: ['issueKey'],
+    },
+  },
+  {
+    name: 'jira_transition_issue',
+    description: 'Transition an issue to a new status (e.g., move to "In Progress", "Done", "Closed"). Use jira_get_transitions to see available transitions first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+        transitionId: {
+          type: 'string',
+          description: 'Transition ID from jira_get_transitions',
+        },
+        comment: {
+          type: 'string',
+          description: 'Optional comment to add with the transition',
+        },
+      },
+      required: ['issueKey', 'transitionId'],
+    },
+  },
+  {
+    name: 'jira_search_issues',
+    description: 'Search for issues using JQL (Jira Query Language). Supports complex queries for filtering issues.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        jql: {
+          type: 'string',
+          description: 'JQL query (e.g., "project = PROJ AND status = Open")',
+        },
+        maxResults: {
+          type: 'number',
+          description: 'Maximum number of results (default: 50)',
+          default: 50,
+        },
+      },
+      required: ['jql'],
+    },
+  },
+  {
+    name: 'jira_add_comment',
+    description: 'Add a comment to a Jira issue.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+        comment: {
+          type: 'string',
+          description: 'Comment text',
+        },
+      },
+      required: ['issueKey', 'comment'],
+    },
+  },
+  {
+    name: 'jira_get_projects',
+    description: 'Get all Jira projects accessible to the current user.',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+    },
+  },
+  {
+    name: 'jira_assign_issue',
+    description: 'Assign a Jira issue to a user.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        issueKey: {
+          type: 'string',
+          description: 'Issue key (e.g., "PROJ-123")',
+        },
+        accountId: {
+          type: 'string',
+          description: 'User account ID',
+        },
+      },
+      required: ['issueKey', 'accountId'],
+    },
+  },
 ];
 
 // Create MCP server instance
 const server = new Server(
   {
-    name: 'slack-mcp-server',
+    name: 'slack-jira-mcp-server',
     version: '1.0.0',
   },
   {
@@ -444,6 +658,157 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
+      // Jira tool handlers
+      case 'jira_get_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        const result = await jira.getIssue(args?.issueKey as string);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_create_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        const result = await jira.createIssue({
+          project: args?.project as string,
+          summary: args?.summary as string,
+          description: args?.description as string | undefined,
+          issuetype: args?.issuetype as string,
+          priority: args?.priority as string | undefined,
+          assignee: args?.assignee as string | undefined,
+          labels: args?.labels as string[] | undefined,
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_update_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        await jira.updateIssue(args?.issueKey as string, {
+          summary: args?.summary as string | undefined,
+          description: args?.description as string | undefined,
+          priority: args?.priority as string | undefined,
+          labels: args?.labels as string[] | undefined,
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ success: true, issueKey: args?.issueKey }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_delete_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        await jira.deleteIssue(args?.issueKey as string);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ success: true, issueKey: args?.issueKey }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_get_transitions': {
+        if (!jira) throw new Error('Jira not configured');
+        const result = await jira.getTransitions(args?.issueKey as string);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_transition_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        await jira.transitionIssue(
+          args?.issueKey as string,
+          args?.transitionId as string,
+          args?.comment as string | undefined
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ success: true, issueKey: args?.issueKey }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_search_issues': {
+        if (!jira) throw new Error('Jira not configured');
+        const result = await jira.searchIssues(
+          args?.jql as string,
+          (args?.maxResults as number) ?? 50
+        );
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_add_comment': {
+        if (!jira) throw new Error('Jira not configured');
+        await jira.addComment(args?.issueKey as string, args?.comment as string);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ success: true, issueKey: args?.issueKey }, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_get_projects': {
+        if (!jira) throw new Error('Jira not configured');
+        const result = await jira.getProjects();
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(result, null, 2),
+            },
+          ],
+        };
+      }
+
+      case 'jira_assign_issue': {
+        if (!jira) throw new Error('Jira not configured');
+        await jira.assignIssue(args?.issueKey as string, args?.accountId as string);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({ success: true, issueKey: args?.issueKey }, null, 2),
+            },
+          ],
+        };
+      }
+
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
@@ -463,4 +828,4 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 // Start the server
 const transport = new StdioServerTransport();
 await server.connect(transport);
-console.error('Slack MCP Server running on stdio');
+console.error('Slack & Jira MCP Server running on stdio');
