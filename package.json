@@ -1,20 +1,20 @@
 {
-  "name": "slack-mcp-server",
+  "name": "slack-jira-mcp-server",
   "version": "1.0.0",
-  "description": "MCP Server for Slack API integration with code execution support",
+  "description": "MCP Server for Slack and Jira API integration",
   "main": "dist/src/server.js",
   "type": "module",
   "scripts": {
     "build": "tsc",
     "start": "node dist/src/server-http.js",
     "start:stdio": "node dist/src/server.js",
-    "dev": "tsx src/server.ts",
-    "dev:http": "tsx src/server-http.ts",
-    "mcp": "tsx src/server.ts"
+    "dev": "tsx src/server-http.ts",
+    "dev:stdio": "tsx src/server.ts"
   },
   "keywords": [
     "mcp",
     "slack",
+    "jira",
     "api",
     "model-context-protocol"
   ],
@@ -24,8 +24,7 @@
     "@modelcontextprotocol/sdk": "^0.6.0",
     "@slack/web-api": "^7.0.0",
     "dotenv": "^16.4.0",
-    "express": "^5.1.0",
-    "zod": "^3.23.0"
+    "express": "^5.1.0"
   },
   "devDependencies": {
     "@types/express": "^5.0.5",

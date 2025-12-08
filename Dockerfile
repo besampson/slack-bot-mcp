@@ -26,5 +26,5 @@ EXPOSE 3000
 ENV NODE_ENV=production
 ENV PORT=3000
 
-# Run the HTTP server
+# Run the HTTP/SSE MCP server
 CMD ["npm", "start"]
