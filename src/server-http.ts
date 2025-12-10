@@ -875,17 +875,18 @@ app.get('/health', (req, res) => {
   });
 });
 
-// SSE endpoint for MCP
+// SSE endpoint - must handle both GET and POST on same path
 app.get('/sse', async (req, res) => {
   console.error('New SSE connection established');
 
   const transport = new SSEServerTransport('/sse', res);
-  // Note: server.connect() calls transport.start() automatically
-  await server.connect(transport);
-
-  // Store transport by session ID
+  
+  // Store transport by session ID before connecting
   transports.set(transport.sessionId, transport);
   console.error(`Transport stored with session ID: ${transport.sessionId}`);
+  
+  // Connect the server to the transport
+  await server.connect(transport);
 
   // Handle client disconnect
   req.on('close', () => {
@@ -894,29 +895,38 @@ app.get('/sse', async (req, res) => {
   });
 });
 
-// Message endpoint for client-to-server communication
-// NOTE: Don't use express.json() or express.raw() middleware here!
-// The SSEServerTransport needs to read the raw request stream.
+// POST endpoint - handles client messages
 app.post('/sse', async (req, res) => {
-  // Extract session ID from query or header
-  const sessionId = req.query.sessionId as string || req.headers['x-session-id'] as string;
+  // Try multiple ways to get session ID
+  const sessionId = 
+    req.query.sessionId as string || 
+    req.headers['x-session-id'] as string ||
+    req.get('mcp-session-id');
 
   if (!sessionId) {
     console.error('No session ID provided in POST request');
-    res.status(400).send('Missing session ID');
+    console.error('Query:', req.query);
+    console.error('Headers:', req.headers);
+    res.status(400).json({ error: 'Missing session ID' });
     return;
   }
 
   const transport = transports.get(sessionId);
   if (!transport) {
     console.error(`No transport found for session ID: ${sessionId}`);
-    res.status(404).send('Session not found');
+    console.error('Available sessions:', Array.from(transports.keys()));
+    res.status(404).json({ error: 'Session not found' });
     return;
   }
 
-  // Let the transport handle the POST message
-  // It will read directly from the request stream
-  await transport.handlePostMessage(req, res);
+  try {
+    await transport.handlePostMessage(req, res);
+  } catch (error) {
+    console.error('Error handling POST message:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' });
+    }
+  }
 });
 
 // Start server
